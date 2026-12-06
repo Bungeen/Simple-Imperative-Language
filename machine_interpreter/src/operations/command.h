@@ -28,9 +28,9 @@ enum class Operation {
     Patt,
     Dup,
     Drop,
-    Scope,
-    Enter,
-    Leave
+    Begin,
+    Call,
+    End
 };
 
 struct SexpArg {
@@ -38,7 +38,41 @@ struct SexpArg {
     std::int64_t count = 0;
 };
 
-using CommandArgument = std::variant<std::monostate, std::string, std::int64_t, BinOp, SexpArg>;
+struct GlobLoc {
+    std::string name;
+};
+
+struct ArgLoc {
+    std::size_t index = 0;
+};
+
+struct LocalLoc {
+    std::size_t index = 0;
+};
+
+using Location = std::variant<GlobLoc, ArgLoc, LocalLoc>;
+
+struct BeginArg {
+    std::string label;
+    std::size_t args_count = 0;
+    std::size_t locals_count = 0;
+};
+
+struct CallArg {
+    std::string label;
+    std::size_t args_count = 0;
+};
+
+using CommandArgument = std::variant<
+    std::monostate,
+    std::string,
+    std::int64_t,
+    BinOp,
+    SexpArg,
+    Location,
+    BeginArg,
+    CallArg
+>;
 
 struct Command {
     Operation operation;
