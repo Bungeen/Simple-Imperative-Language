@@ -1,0 +1,3 @@
+add_library(vm_bin_op_executor STATIC bin_op_executor.cpp)
+target_include_directories(vm_bin_op_executor PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(vm_bin_op_executor PUBLIC common)

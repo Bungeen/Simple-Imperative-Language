@@ -1,0 +1,6 @@
+add_subdirectory(common)
+add_subdirectory(ast_interpreter)
+add_subdirectory(ast)
+add_subdirectory(json_parser)
+add_subdirectory(vm)
+add_subdirectory(compiler)
