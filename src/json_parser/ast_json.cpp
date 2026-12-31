@@ -122,10 +122,8 @@ BinOp operation(const Json& value, const std::string& path) {
 
     std::string text = value.get<std::string>();
 
-    for (BinOp op : ALL_BINOPS) {
-        if (text == spelling(op)) {
-            return op;
-        }
+    if (auto op = parse_bin_op(text)) {
+        return *op;
     }
 
     fail(path, "unknown binary operator: " + text);

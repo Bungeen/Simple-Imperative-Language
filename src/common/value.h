@@ -23,29 +23,27 @@ struct FunRef {
     std::size_t args_count = 0;
 };
 
-template <typename T>
-struct SexpImpl {
+struct Sexp {
     std::string tag;
-    std::vector<T> values;
+    List values;
 };
 
-using Sexp = SexpImpl<Value>;
+using ValueBase = std::variant<
+    std::int64_t,
+    std::shared_ptr<std::string>,
+    std::shared_ptr<List>,
+    std::shared_ptr<Sexp>,
+    std::shared_ptr<sil::ast_interp::FunctionDef>,
+    FunRef
+>;
 
-template <typename T>
-using ValueImpl = typename std::variant<std::int64_t, 
-                                        std::shared_ptr<std::string>, 
-                                        std::shared_ptr<std::vector<T>>,
-                                        std::shared_ptr<SexpImpl<T>>,
-                                        std::shared_ptr<sil::ast_interp::FunctionDef>,
-                                        FunRef>;
-
-class Value : public ValueImpl<Value> {
+class Value : public ValueBase {
 public:
-    using ValueImpl<Value>::ValueImpl;
+    using ValueBase::ValueBase;
 
     bool to_bool() const {
         auto operations = Overload{
-            [](auto arg) -> bool {
+            [](auto) -> bool {
                 throw std::logic_error("Object of this type cannot be interpreted as bool");
             },
             [](std::int64_t val) -> bool { return val != 0; },

@@ -342,22 +342,21 @@ struct ReturnException {
 };
 }
 
-Value Interpreter::Visit(const CallExpr& node) {
-    const auto& args = node.get_args();
+Value Interpreter::invoke_function(const std::string& name, const std::vector<ExprPtr>& args) {
     std::vector<Value> arg_values;
     arg_values.reserve(args.size());
     for (const auto& arg : args) {
         arg_values.push_back(arg->evaluate(*this));
     }
 
-    const Value& callee = calls_stack_.Get(node.get_name());
+    const Value& callee = calls_stack_.Get(name);
     const auto* func_ptr = std::get_if<std::shared_ptr<FunctionDef>>(&callee);
     if (!func_ptr || !*func_ptr) {
-        throw std::logic_error("value is not callable: " + node.get_name());
+        throw std::logic_error("value is not callable: " + name);
     }
     const FunctionDef& func = **func_ptr;
     if (func.params.size() != arg_values.size()) {
-        throw std::logic_error("Argument count mismatch in function call: " + node.get_name());
+        throw std::logic_error("Argument count mismatch in function call: " + name);
     }
 
     calls_stack_.AddFunction();
@@ -378,45 +377,26 @@ Value Interpreter::Visit(const CallExpr& node) {
     }
 }
 
+Value Interpreter::Visit(const CallExpr& node) {
+    return invoke_function(node.get_name(), node.get_args());
+}
+
 void Interpreter::Visit(const CallStmt& node) {
-    const auto& args = node.get_args();
-    std::vector<Value> arg_values;
-    arg_values.reserve(args.size());
-    for (const auto& arg : args) {
-        arg_values.push_back(arg->evaluate(*this));
-    }
-
-    const Value& callee = calls_stack_.Get(node.get_name());
-    const auto* func_ptr = std::get_if<std::shared_ptr<FunctionDef>>(&callee);
-    if (!func_ptr || !*func_ptr) {
-        throw std::logic_error("value is not callable: " + node.get_name());
-    }
-    const FunctionDef& func = **func_ptr;
-    if (func.params.size() != arg_values.size()) {
-        throw std::logic_error("Argument count mismatch in function call: " + node.get_name());
-    }
-
-    calls_stack_.AddFunction();
-    for (std::size_t i = 0; i < func.params.size(); ++i) {
-        calls_stack_.SetValueForScope(func.params[i], std::move(arg_values[i]));
-    }
-
-    try {
-        func.body->execute(*this);
-        calls_stack_.RemoveFunction();
-    } catch (const ReturnException&) {
-        calls_stack_.RemoveFunction();
-    } catch (...) {
-        calls_stack_.RemoveFunction();
-        throw;
-    }
+    (void)invoke_function(node.get_name(), node.get_args());
 }
 
 void Interpreter::Visit(const ScopeStmt& node) {
     calls_stack_.AddScope();
     try {
         for (const auto& decl : node.get_decls()) {
-            decl->execute(*this);
+            if (dynamic_cast<const FunDecl*>(decl.get()) != nullptr) {
+                decl->execute(*this);
+            }
+        }
+        for (const auto& decl : node.get_decls()) {
+            if (dynamic_cast<const FunDecl*>(decl.get()) == nullptr) {
+                decl->execute(*this);
+            }
         }
         node.get_body().execute(*this);
         calls_stack_.RemoveScope();

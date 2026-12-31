@@ -1,12 +1,15 @@
 #pragma once
 
 #include <memory>
+#include <string>
+#include <vector>
 
 #include "bin_op_executor.h"
 #include "calls_stack/calls_stack.h"
 #include "input_provider.h"
 #include "output_provider.h"
 
+class Expr;
 class Const;
 class Var;
 class ElemAccess;
@@ -81,6 +84,8 @@ private:
     std::unique_ptr<InputProvider> input_provider_;
     std::unique_ptr<OutputProvider> output_provider_;
     sil::BinOpExecutor bin_op_executor_;
+
+    Value invoke_function(const std::string& name, const std::vector<std::unique_ptr<Expr>>& args);
 };
 
 } // namespace sil::ast_interp

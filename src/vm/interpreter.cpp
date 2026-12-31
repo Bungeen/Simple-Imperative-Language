@@ -338,6 +338,8 @@ void Interpreter::interpret(std::vector<Command> program) {
                 pointer = it->second;
                 break;
             }
+            case Operation::MatchFail:
+                throw std::logic_error("no match found");
             case Operation::End: {
                 if (!state.HasActiveFrame()) {
                     return;

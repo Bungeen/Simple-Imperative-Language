@@ -28,7 +28,18 @@ public:
                 os << "{\"" << json_format::CONST << "\":\"inconvertible to string type\"}";
             },
             [&os](const std::shared_ptr<std::string>& str) {
-                os << "{\"" << json_format::STRING << "\":\"" << *str << "\"}";
+                os << "{\"" << json_format::STRING << "\":\"";
+                for (char ch : *str) {
+                    switch (ch) {
+                        case '"':  os << "\\\""; break;
+                        case '\\': os << "\\\\"; break;
+                        case '\n': os << "\\n"; break;
+                        case '\r': os << "\\r"; break;
+                        case '\t': os << "\\t"; break;
+                        default:   os << ch; break;
+                    }
+                }
+                os << "\"}";
             },
             [&os](std::int64_t num) {
                 os << "{\"" << json_format::CONST << "\":" << num << '}';

@@ -32,6 +32,7 @@ enum class Operation {
     Call,
     Func,
     CallInd,
+    MatchFail,
     End
 };
 

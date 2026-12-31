@@ -4,8 +4,6 @@
 #include <stdexcept>
 #include <string>
 
-#include <nlohmann/json.hpp>
-
 #include "ast_interpreter/interpreter.h"
 #include "ast_json.h"
 #include "cli/cli_input_provider.h"
@@ -47,21 +45,18 @@ int main(int argc, char* argv[]) {
                 std::make_unique<CliInputProvider>(),
                 std::make_unique<CliOutputProvider>()
             );
-
             program->execute(interpreter);
             return 0;
         }
 
         if (mode == "vm") {
-            nlohmann::json program_json{};
-            input >> program_json;
-            auto program = compile(program_json);
+            StmtPtr program = ast_json::read_program(input);
+            auto bytecode = compile(*program);
             sil::vm::Interpreter interpreter(
                 std::make_unique<CliInputProvider>(),
                 std::make_unique<CliOutputProvider>()
             );
-
-            interpreter.interpret(std::move(program));
+            interpreter.interpret(std::move(bytecode));
             return 0;
         }
 
@@ -71,6 +66,4 @@ int main(int argc, char* argv[]) {
         std::cerr << "Error: " << error.what() << '\n';
         return 1;
     }
-
-    return 0;
 }
