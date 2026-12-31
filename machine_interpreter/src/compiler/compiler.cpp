@@ -451,7 +451,7 @@ static void compile_pattern(const nlohmann::json& value, const std::string& path
         compile_pattern(bind.at("pattern"), field_path(bind_path, "pattern"), value_path, fail_label, commands, ctx);
 
         std::string name = identifier(bind.at("name"), field_path(bind_path, "name"));
-        Location loc = ctx.alloc_local(name);
+        Location loc = ctx.declare_var(name);
 
         compile_path(value_path, commands);
         commands.push_back(Command{Operation::St, loc});
