@@ -35,6 +35,20 @@ void Interpreter::interpret(std::vector<Command> program) {
     std::stack<Value, std::vector<Value>> stack;
     CallsStack state;
 
+    auto require_stack = [&stack](std::size_t n, const char* op) {
+        if (stack.size() < n) {
+            throw std::logic_error(std::string("stack underflow in ") + op);
+        }
+    };
+
+    auto find_label = [&labels](const std::string& name) -> std::size_t {
+        auto it = labels.find(name);
+        if (it == labels.end()) {
+            throw std::logic_error("unknown label: " + name);
+        }
+        return it->second;
+    };
+
     std::size_t pointer = 0;
 
     while (pointer < program.size()) {
@@ -44,6 +58,7 @@ void Interpreter::interpret(std::vector<Command> program) {
                 break;
             }
             case Operation::Write: {
+                require_stack(1, "WRITE");
                 sil::print_value(stack.top(), *output_provider_);
                 stack.pop();
                 break;
@@ -52,6 +67,7 @@ void Interpreter::interpret(std::vector<Command> program) {
                 stack.push(state.Get(std::get<Location>(program[pointer].argument)));
                 break;
             case Operation::St: {
+                require_stack(1, "ST");
                 state.Set(std::get<Location>(program[pointer].argument), stack.top());
                 stack.pop();
                 break;
@@ -64,6 +80,10 @@ void Interpreter::interpret(std::vector<Command> program) {
                 break;
             case Operation::Array: {
                 std::int64_t count = std::get<std::int64_t>(program[pointer].argument);
+                if (count < 0) {
+                    throw std::logic_error("negative array size");
+                }
+                require_stack(static_cast<std::size_t>(count), "ARRAY");
                 auto list = std::make_shared<List>(static_cast<std::size_t>(count));
                 for (std::int64_t i = count - 1; i >= 0; --i) {
                     (*list)[static_cast<std::size_t>(i)] = std::move(stack.top());
@@ -74,6 +94,10 @@ void Interpreter::interpret(std::vector<Command> program) {
             }
             case Operation::Sexp: {
                 const auto& arg = std::get<SexpArg>(program[pointer].argument);
+                if (arg.count < 0) {
+                    throw std::logic_error("negative sexp argument count");
+                }
+                require_stack(static_cast<std::size_t>(arg.count), "SEXP");
                 auto sexp = std::make_shared<Sexp>();
                 sexp->tag = arg.tag;
                 sexp->values.resize(static_cast<std::size_t>(arg.count));
@@ -85,6 +109,7 @@ void Interpreter::interpret(std::vector<Command> program) {
                 break;
             }
             case Operation::Length: {
+                require_stack(1, "LENGTH");
                 Value val = stack.top();
                 stack.pop();
                 auto length_op = Overload{
@@ -105,6 +130,7 @@ void Interpreter::interpret(std::vector<Command> program) {
                 break;
             }
             case Operation::Elem: {
+                require_stack(2, "ELEM");
                 Value idx_val = stack.top();
                 stack.pop();
                 Value list_val = stack.top();
@@ -140,6 +166,7 @@ void Interpreter::interpret(std::vector<Command> program) {
                 break;
             }
             case Operation::Set: {
+                require_stack(3, "SET");
                 Value val = stack.top();
                 stack.pop();
                 Value idx_val = stack.top();
@@ -188,6 +215,7 @@ void Interpreter::interpret(std::vector<Command> program) {
                 break;
             }
             case Operation::Binop: {
+                require_stack(2, "BINOP");
                 Value rhs = stack.top();
                 stack.pop();
                 Value lhs = stack.top();
@@ -199,19 +227,22 @@ void Interpreter::interpret(std::vector<Command> program) {
             case Operation::Label:
                 break;
             case Operation::Jmp:
-                pointer = labels[std::get<std::string>(program[pointer].argument)];
+                pointer = find_label(std::get<std::string>(program[pointer].argument));
                 break;
             case Operation::Jz:
+                require_stack(1, "JZ");
                 if (!stack.top().to_bool())
-                    pointer = labels[std::get<std::string>(program[pointer].argument)];
+                    pointer = find_label(std::get<std::string>(program[pointer].argument));
                 stack.pop();
                 break;
             case Operation::Jnz:
+                require_stack(1, "JNZ");
                 if (stack.top().to_bool())
-                    pointer = labels[std::get<std::string>(program[pointer].argument)];
+                    pointer = find_label(std::get<std::string>(program[pointer].argument));
                 stack.pop();
                 break;
             case Operation::Patt: {
+                require_stack(1, "PATT");
                 Value value = stack.top();
                 stack.pop();
 
@@ -238,6 +269,12 @@ void Interpreter::interpret(std::vector<Command> program) {
                     },
                     [](std::int64_t number, const std::string& pattern)->std::int64_t {
                         return pattern == "#int";
+                    },
+                    [](const FunRef&, const std::string&)->std::int64_t {
+                        return 0;
+                    },
+                    [](const std::shared_ptr<sil::ast_interp::FunctionDef>&, const std::string&)->std::int64_t {
+                        return 0;
                     }
                 );
 
@@ -245,9 +282,11 @@ void Interpreter::interpret(std::vector<Command> program) {
                 break;
             }
             case Operation::Dup:
+                require_stack(1, "DUP");
                 stack.push(stack.top());
                 break;
             case Operation::Drop:
+                require_stack(1, "DROP");
                 stack.pop();
                 break;
             case Operation::Begin: {

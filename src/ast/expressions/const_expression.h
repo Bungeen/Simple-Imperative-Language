@@ -23,18 +23,18 @@ public:
     }
 
     void show(std::ostream& os) const {
-        auto to_string = Overload(
-            [](auto value)->std::string {
-                return "inconversible to string type";
+        auto write_value = Overload(
+            [&os](auto) {
+                os << "{\"" << json_format::CONST << "\":\"inconvertible to string type\"}";
             },
-            [](std::shared_ptr<std::string> str)->std::string {
-                return *str;
+            [&os](const std::shared_ptr<std::string>& str) {
+                os << "{\"" << json_format::STRING << "\":\"" << *str << "\"}";
             },
-            [](std::int64_t num)->std::string {
-                return std::to_string(num);
+            [&os](std::int64_t num) {
+                os << "{\"" << json_format::CONST << "\":" << num << '}';
             }
         );
-        os << "{\"" << json_format::CONST << "\":" << std::visit(to_string, value_) << '}';
+        std::visit(write_value, value_);
     }
 private:
     const Value value_;

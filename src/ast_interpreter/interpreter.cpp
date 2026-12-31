@@ -48,7 +48,7 @@ Value Interpreter::Visit(const ElemAccess& node) {
                 pos = str->size() + pos;
             if (pos < 0 || static_cast<size_t>(pos) >= str->size())
                 throw std::out_of_range("string index out of range");
-            return static_cast<std::int64_t>(1, str->at(static_cast<size_t>(pos)));
+            return static_cast<std::int64_t>(static_cast<unsigned char>(str->at(static_cast<size_t>(pos))));
         }
     };
 
@@ -67,6 +67,9 @@ Value Interpreter::Visit(const Length& node) {
         },
         [](const std::shared_ptr<Sexp>& sexp)->Value {
             return static_cast<std::int64_t>(sexp->values.size());
+        },
+        [](const std::shared_ptr<std::string>& str)->Value {
+            return static_cast<std::int64_t>(str->size());
         }
     };
 
@@ -153,6 +156,16 @@ void Interpreter::Visit(const AssignElemStmt& node) {
 
             str->at(pos) = static_cast<char>(value);
         },
+        [](const std::shared_ptr<std::string>& str, std::int64_t pos, const std::shared_ptr<std::string>& value) {
+            if (pos < 0)
+                pos = str->size() + pos;
+            if (pos < 0 || static_cast<size_t>(pos) >= str->size())
+                throw std::out_of_range("string index out of range");
+            if (value->size() != 1)
+                throw std::logic_error("expected 1-char string");
+
+            str->at(pos) = (*value)[0];
+        },
         [](const std::shared_ptr<Sexp>& sexp, std::int64_t pos, auto value) {
             if (pos < 0)
                 pos = sexp->values.size() + pos;
@@ -200,16 +213,19 @@ void Interpreter::Visit(const IfStmt& node) {
 void Interpreter::Visit(const SwitchStmt& node) {
     const Value& value = node.get_value().evaluate(*this);
     calls_stack_.AddScope();
-
-    for (auto& [pattern, branch] : node.get_cases()) {
-        if (pattern->check(*this, value)) {
-            branch->execute(*this);
-            calls_stack_.RemoveScope();
-            return;
+    try {
+        for (auto& [pattern, branch] : node.get_cases()) {
+            if (pattern->check(*this, value)) {
+                branch->execute(*this);
+                calls_stack_.RemoveScope();
+                return;
+            }
         }
+        throw std::logic_error("no match found");
+    } catch (...) {
+        calls_stack_.RemoveScope();
+        throw;
     }
-
-    throw std::logic_error("no match found");
 }
 
 bool Interpreter::Visit(const ArrayPattern& node, const Value& value) {

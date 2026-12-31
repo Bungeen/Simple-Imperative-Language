@@ -29,7 +29,7 @@ public:
             os << ",";
             show_branch(os, i);
         }
-        os << "]}";
+        os << "]}}";
     }
 
     const Expr& get_value() const {
