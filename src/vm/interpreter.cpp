@@ -1,13 +1,11 @@
 #include "interpreter.h"
 
-#include <charconv>
 #include <cstdint>
 #include <limits>
 #include <memory>
 #include <stack>
 #include <stdexcept>
 #include <string>
-#include <string_view>
 #include <unordered_map>
 #include <variant>
 #include <vector>
@@ -15,6 +13,7 @@
 #include "calls_stack/calls_stack.h"
 #include "command.h"
 #include "value.h"
+#include "value_io.h"
 
 namespace sil::vm {
 
@@ -24,172 +23,6 @@ Interpreter::Interpreter(std::unique_ptr<InputProvider> input_provider,
     , output_provider_(std::move(output_provider))
     , bin_op_executor_()
 {}
-
-std::string_view Interpreter::trim(std::string_view input) {
-    if (input.empty())
-        return input;
-
-    std::size_t left_bound = input.find_first_not_of(" \t\n\r\v\f");
-    std::size_t right_bound = input.find_last_not_of(" \t\n\r\v\f");
-
-    return input.substr(left_bound, right_bound - left_bound + 1);
-}
-
-std::pair<Value, std::string_view> Interpreter::parse_num(std::string_view input) {
-    std::int64_t value;
-
-     auto [ptr, ec] = std::from_chars(input.data(), input.data() + input.size(), value);
-
-     if (ec != std::errc())
-        throw std::invalid_argument("invalid input");
-
-    std::string_view rest = trim(std::string_view(ptr, input.data() + input.size()));
-
-    return std::pair(value, rest);
-}
-
-std::pair<Value, std::string_view> Interpreter::parse_string(std::string_view input) {
-    std::string_view rest = input.substr(1, input.size() - 1);
-
-    std::size_t str_end = rest.find("\"");
-
-    if (str_end == rest.size())
-        throw std::invalid_argument("invalid input");
-
-    Value result = std::make_shared<std::string>(rest.substr(0, str_end));
-
-    rest = rest.substr(str_end + 1, rest.size() - str_end - 1);
-
-    return std::pair(result, rest);
-}
-
-std::pair<Value, std::string_view> Interpreter::parse_char(std::string_view input) {
-    if ((input.size() < 3) || input[2] != '\'')
-        throw std::invalid_argument("invalid input");
-
-    std::int64_t result = input[1];
-    std::string_view rest = input.substr(3, input.size() - 3);
-
-    return std::pair(result, rest);
-}
-
-std::pair<List, std::string_view> Interpreter::parse_values(std::string_view input, char stop){
-    List result;
-
-    std::string_view rest = trim(input.substr(1, input.size() - 1));
-
-    while (rest[0] != stop) {
-        auto [value, next_rest] = parse_impl(rest);
-
-        result.push_back(value);
-
-        rest = trim(next_rest);
-
-        if (rest.empty() || ((rest[0] != stop) && (rest[0] != ',')))
-            throw std::invalid_argument("invalid input");
-
-        if (rest[0] == ',')
-            rest = trim(rest.substr(1, rest.size() - 1));
-    }
-
-    rest = rest.substr(1, rest.size() - 1);
-
-    return std::pair(std::move(result), rest);
-}
-
-std::pair<Value, std::string_view> Interpreter::parse_array(std::string_view input) {
-    auto [result, rest] = parse_values(input, ']');
-
-    return std::pair(std::make_shared<List>(std::move(result)), rest);
-}
-
-std::pair<Value, std::string_view> Interpreter::parse_sexp_simple(std::string_view input) {
-    auto [result, rest] = parse_values(input, '}');
-
-    std::shared_ptr<Sexp> tail = std::make_shared<Sexp>("nil", List());
-
-    for (std::int64_t i = result.size() - 1; i >= 0; --i) {
-        List new_args = List({std::move(result[i]), std::move(tail)});
-        tail = std::make_shared<Sexp>("cons", std::move(new_args));
-    }
-
-    return std::pair(std::move(tail), rest);
-}
-
-std::pair<Value, std::string_view> Interpreter::parse_sexp(std::string_view input) {
-    std::string tag;
-
-    while (((input.front() >= 'A') && (input.front() <= 'Z')) || 
-           ((input.front() >= 'a') && (input.front() <= 'z'))) {
-        tag += input.front();
-        input = input.substr(1, input.size() - 1);
-    }
-
-    input = trim(input);
-
-    if (input.front() != '(')
-        throw std::invalid_argument("invalid input");
-
-    auto [values, rest] = parse_values(input, ')');
-
-    return std::pair(std::make_shared<Sexp>(tag, std::move(values)), rest);
-}
-
-std::pair<Value, std::string_view> Interpreter::parse_impl(std::string_view input) {
-    if (input.empty())
-        throw std::invalid_argument("invalid input");
-
-    input = trim(input);
-
-    if (input.front() == '[')
-        return parse_array(input);
-    else if ((input.front() >= 'A') && (input.front() <= 'Z'))
-        return parse_sexp(input);
-    else if (input.front() == '{')
-        return parse_sexp_simple(input);
-    else if (input.front() == '\"') 
-        return parse_string(input);
-    else if (input.front() == '\'')
-        return parse_char(input);
-    else
-        return parse_num(input);
-}
-
-void Interpreter::print_impl(const Value& to_print, bool top_level) {
-    auto op = Overload{
-        [](auto) {
-            throw std::logic_error("Invalid type for print");
-        },
-        [this, top_level](std::int64_t num) {
-            output_provider_->write(std::to_string(num));
-            if (top_level) output_provider_->write(" ");
-        },
-        [this, top_level](const std::shared_ptr<std::string>& str) {
-            output_provider_->write(*str);
-            if (top_level) output_provider_->write(" ");
-        },
-        [this, top_level](const std::shared_ptr<List>& list) {
-            output_provider_->write("[");
-            for (std::size_t i = 0; i < list->size(); ++i) {
-                if (i > 0) output_provider_->write(", ");
-                print_impl((*list)[i], false);
-            }
-            output_provider_->write("]");
-            if (top_level) output_provider_->write(" ");
-        },
-        [this, top_level](const std::shared_ptr<Sexp>& sexp) {
-            output_provider_->write(sexp->tag);
-            output_provider_->write(": [");
-            for (std::size_t i = 0; i < sexp->values.size(); ++i) {
-                if (i > 0) output_provider_->write(", ");
-                print_impl(sexp->values[i], false);
-            }
-            output_provider_->write("]");
-            if (top_level) output_provider_->write(" ");
-        }
-    };
-    std::visit(op, to_print);
-}
 
 void Interpreter::interpret(std::vector<Command> program) {
     std::unordered_map<std::string, std::size_t> labels;
@@ -207,33 +40,11 @@ void Interpreter::interpret(std::vector<Command> program) {
     while (pointer < program.size()) {
         switch (program[pointer].operation) {
             case Operation::Read: {
-                std::string input = input_provider_->get_input();
-                bool parsed = false;
-                try {
-                    auto [val, rest] = parse_impl(input);
-                    if (rest.empty()) {
-                        stack.push(val);
-                        parsed = true;
-                    }
-                } catch (...) {}
-
-                if (!parsed) {
-                    try {
-                        std::size_t pos = 0;
-                        std::int64_t val = std::stoll(input, &pos);
-                        if (pos == input.size()) {
-                            stack.push(val);
-                        } else {
-                            stack.push(std::make_shared<std::string>(std::move(input)));
-                        }
-                    } catch (...) {
-                        stack.push(std::make_shared<std::string>(std::move(input)));
-                    }
-                }
+                stack.push(sil::parse_input(input_provider_->get_input()));
                 break;
             }
             case Operation::Write: {
-                print_impl(stack.top());
+                sil::print_value(stack.top(), *output_provider_);
                 stack.pop();
                 break;
             }

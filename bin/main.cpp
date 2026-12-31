@@ -8,8 +8,8 @@
 
 #include "ast_interpreter/interpreter.h"
 #include "ast_json.h"
-#include "cli_input_provider.h"
-#include "cli_output_provider.h"
+#include "cli/cli_input_provider.h"
+#include "cli/cli_output_provider.h"
 #include "compiler/compiler.h"
 #include "vm/interpreter.h"
 
