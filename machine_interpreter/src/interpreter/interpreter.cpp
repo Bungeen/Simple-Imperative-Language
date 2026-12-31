@@ -197,8 +197,7 @@ void Interpreter::interpret(std::vector<Command> program) {
     }
 
     std::stack<Value, std::vector<Value>> stack;
-    CallsStack variables;
-    bool in_scope = false;
+    CallsStack state;
 
     std::size_t pointer = 0;
 
@@ -236,15 +235,10 @@ void Interpreter::interpret(std::vector<Command> program) {
                 break;
             }
             case Operation::Ld:
-                stack.push(variables.Get(std::get<std::string>(program[pointer].argument)));
+                stack.push(state.Get(std::get<Location>(program[pointer].argument)));
                 break;
             case Operation::St: {
-                std::string var_name = std::get<std::string>(program[pointer].argument);
-
-                if (in_scope)
-                    variables.SetValueForScope(var_name, stack.top());
-                else
-                    variables.SetValueForFunction(var_name, stack.top());
+                state.Set(std::get<Location>(program[pointer].argument), stack.top());
                 stack.pop();
                 break;
             }
@@ -416,6 +410,9 @@ void Interpreter::interpret(std::vector<Command> program) {
                     [](const std::shared_ptr<Sexp>& sexp, const SexpArg& pattern)->std::int64_t {
                         return (sexp->tag == pattern.tag) && (sexp->values.size() == pattern.count);
                     },
+                    [](const auto&, const SexpArg&)->std::int64_t {
+                        return 0;
+                    },
                     [](const std::shared_ptr<Sexp>& sexp, const std::string& pattern)->std::int64_t {
                         return pattern == "#sexp";
                     },
@@ -439,16 +436,52 @@ void Interpreter::interpret(std::vector<Command> program) {
             case Operation::Drop:
                 stack.pop();
                 break;
-            case Operation::Scope:
-                variables.AddScope();
-                in_scope = true;
+            case Operation::Begin: {
+                const auto& arg = std::get<BeginArg>(program[pointer].argument);
+                if (stack.size() < arg.args_count) {
+                    throw std::logic_error("stack underflow in BEGIN");
+                }
+                std::vector<Value> args(arg.args_count);
+                for (std::size_t i = arg.args_count; i > 0; --i) {
+                    args[i - 1] = std::move(stack.top());
+                    stack.pop();
+                }
+                state.BeginFrame(arg.args_count, std::move(args), arg.locals_count, stack.size());
                 break;
-            case Operation::Enter:
-                in_scope = false;
+            }
+            case Operation::Call: {
+                const auto& arg = std::get<CallArg>(program[pointer].argument);
+                auto it = labels.find(arg.label);
+                if (it == labels.end()) {
+                    throw std::logic_error("unknown function label: " + arg.label);
+                }
+                state.PushPendingCall(pointer, arg.args_count);
+                pointer = it->second;
                 break;
-            case Operation::Leave:
-                variables.RemoveScope();
+            }
+            case Operation::End: {
+                if (!state.HasActiveFrame()) {
+                    return;
+                }
+                CallFrame frame = state.PopFrame();
+                if (!frame.has_return_pc) {
+                    while (stack.size() > frame.stack_base) {
+                        stack.pop();
+                    }
+                    return;
+                }
+                Value ret_val = static_cast<std::int64_t>(0);
+                if (stack.size() > frame.stack_base) {
+                    ret_val = std::move(stack.top());
+                    stack.pop();
+                }
+                while (stack.size() > frame.stack_base) {
+                    stack.pop();
+                }
+                stack.push(std::move(ret_val));
+                pointer = frame.return_pc;
                 break;
+            }
             default:
                 throw std::logic_error("unexpected command");
         }
