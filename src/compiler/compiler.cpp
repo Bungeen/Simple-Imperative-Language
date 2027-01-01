@@ -142,12 +142,9 @@ struct CompilerContext {
         return std::nullopt;
     }
 
-    std::optional<Location> try_resolve_local_or_param_var(const std::string& name) const {
+    std::optional<Location> try_resolve_callable_var(const std::string& name) const {
         const FunctionContext& fn = current_fn();
         for (auto it = fn.blocks.rbegin(); it != fn.blocks.rend(); ++it) {
-            if (it->funcs.contains(name)) {
-                return std::nullopt;
-            }
             if (auto found = it->vars.find(name); found != it->vars.end()) {
                 return found->second;
             }
@@ -155,6 +152,26 @@ struct CompilerContext {
         if (!fn.is_main) {
             if (auto param_it = fn.params.find(name); param_it != fn.params.end()) {
                 return ArgLoc{param_it->second};
+            }
+            for (std::size_t i = functions.size() - 1; i > 1; --i) {
+                const FunctionContext& outer = functions[i - 1];
+                if (outer.params.contains(name)) {
+                    return std::nullopt;
+                }
+                for (const auto& block : outer.blocks) {
+                    if (block.vars.contains(name)) {
+                        return std::nullopt;
+                    }
+                }
+            }
+            const FunctionContext& main_fn = functions.front();
+            for (auto it = main_fn.blocks.rbegin(); it != main_fn.blocks.rend(); ++it) {
+                if (auto found = it->vars.find(name); found != it->vars.end()) {
+                    if (std::holds_alternative<GlobLoc>(found->second)) {
+                        return found->second;
+                    }
+                    return std::nullopt;
+                }
             }
         }
         return std::nullopt;
@@ -171,7 +188,7 @@ void compile_call(const std::string& name, const std::vector<ExprPtr>& args,
     }
 
     const std::size_t arg_count = args.size();
-    if (auto var_loc = ctx.try_resolve_local_or_param_var(name)) {
+    if (auto var_loc = ctx.try_resolve_callable_var(name)) {
         commands.push_back(Command{Operation::Ld, *var_loc});
         commands.push_back(Command{Operation::CallInd, static_cast<std::int64_t>(arg_count)});
         return;
@@ -270,6 +287,9 @@ void compile_pattern(const Pattern& pattern, std::vector<std::size_t>& value_pat
                      CompilerContext& ctx) {
     if (const auto* node = dynamic_cast<const IntPattern*>(&pattern)) {
         compile_path(value_path, commands);
+        commands.push_back(Command{Operation::Patt, std::string("#int")});
+        commands.push_back(Command{Operation::Jz, fail_label});
+        compile_path(value_path, commands);
         commands.push_back(Command{Operation::Const, node->get_value()});
         commands.push_back(Command{Operation::Binop, BinOp::Equal});
         commands.push_back(Command{Operation::Jz, fail_label});
@@ -282,6 +302,9 @@ void compile_pattern(const Pattern& pattern, std::vector<std::size_t>& value_pat
         if (!text.empty() && text.front() == '#') {
             commands.push_back(Command{Operation::Patt, text});
         } else {
+            commands.push_back(Command{Operation::Patt, std::string("#string")});
+            commands.push_back(Command{Operation::Jz, fail_label});
+            compile_path(value_path, commands);
             commands.push_back(Command{Operation::String, text});
             commands.push_back(Command{Operation::Binop, BinOp::Equal});
         }
@@ -302,11 +325,16 @@ void compile_pattern(const Pattern& pattern, std::vector<std::size_t>& value_pat
     }
 
     if (const auto* node = dynamic_cast<const ArrayPattern*>(&pattern)) {
+        const auto& elems = node->get_patterns();
         compile_path(value_path, commands);
         commands.push_back(Command{Operation::Patt, std::string("#array")});
         commands.push_back(Command{Operation::Jz, fail_label});
+        compile_path(value_path, commands);
+        commands.push_back(Command{Operation::Length});
+        commands.push_back(Command{Operation::Const, static_cast<std::int64_t>(elems.size())});
+        commands.push_back(Command{Operation::Binop, BinOp::Equal});
+        commands.push_back(Command{Operation::Jz, fail_label});
 
-        const auto& elems = node->get_patterns();
         for (std::size_t i = 0; i < elems.size(); ++i) {
             value_path.push_back(i);
             compile_pattern(*elems[i], value_path, fail_label, commands, ctx);
